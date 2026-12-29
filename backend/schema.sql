@@ -5,8 +5,11 @@ CREATE TABLE users (
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL CHECK (role IN ('owner', 'customer')),
     phone TEXT,
+    address TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS address TEXT;
 
 CREATE TABLE meals (
     id BIGSERIAL PRIMARY KEY,
