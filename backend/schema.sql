@@ -96,12 +96,11 @@ CREATE TABLE statements (
 CREATE TABLE subscription_pauses (
     id BIGSERIAL PRIMARY KEY,
     subscription_id BIGINT NOT NULL REFERENCES subscriptions(id) ON DELETE CASCADE,
-    start_date DATE NOT NULL,
-    end_date DATE NOT NULL,
-    status TEXT NOT NULL DEFAULT 'pending'
-        CHECK (status IN ('pending', 'active', 'completed', 'cancelled')),
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    CHECK (end_date >= start_date)
+    pause_start DATE NOT NULL,
+    reason TEXT,
+    resumed_on DATE,
+    terminated_at DATE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE notifications (
@@ -127,8 +126,8 @@ CREATE INDEX idx_payments_subscription_created
     ON payments (subscription_id, created_at);
 CREATE INDEX idx_statements_subscription_period
     ON statements (subscription_id, period_start, period_end);
-CREATE INDEX idx_subscription_pauses_status_dates
-    ON subscription_pauses (status, start_date, end_date);
+CREATE INDEX idx_subscription_pauses_active
+    ON subscription_pauses (subscription_id, resumed_on, terminated_at);
 CREATE INDEX idx_notifications_user_unread
     ON notifications (user_id, created_at DESC)
     WHERE is_read = FALSE;
@@ -208,15 +207,10 @@ LANGUAGE plpgsql
 AS $$
 BEGIN
     UPDATE subscription_pauses
-    SET status = 'active'
-    WHERE status = 'pending'
-      AND start_date <= CURRENT_DATE
-      AND end_date >= CURRENT_DATE;
-
-    UPDATE subscription_pauses
-    SET status = 'completed'
-    WHERE status IN ('pending', 'active')
-      AND end_date < CURRENT_DATE;
+    SET terminated_at = CURRENT_DATE
+    WHERE resumed_on IS NULL
+      AND terminated_at IS NULL
+      AND pause_start + 9 < CURRENT_DATE;
 
     UPDATE subscriptions AS s
     SET status = 'paused'
@@ -225,7 +219,9 @@ BEGIN
           SELECT 1
           FROM subscription_pauses AS p
           WHERE p.subscription_id = s.id
-            AND p.status = 'active'
+            AND p.resumed_on IS NULL
+            AND p.terminated_at IS NULL
+            AND p.pause_start <= CURRENT_DATE
       );
 
     UPDATE subscriptions AS s
@@ -235,7 +231,9 @@ BEGIN
           SELECT 1
           FROM subscription_pauses AS p
           WHERE p.subscription_id = s.id
-            AND p.status = 'active'
+            AND p.resumed_on IS NULL
+            AND p.terminated_at IS NULL
+            AND p.pause_start <= CURRENT_DATE
       );
 END;
 $$;
