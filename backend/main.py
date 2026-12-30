@@ -40,6 +40,7 @@ app.include_router(subscriptions.router, prefix="/subscriptions", tags=["subscri
 app.include_router(deliveries.router, prefix="/deliveries", tags=["deliveries"])
 app.include_router(pauses.router, tags=["pauses"])
 app.include_router(statements.router, prefix="/statements", tags=["statements"])
+app.include_router(statements.payments_router, prefix="/payments", tags=["payments"])
 app.include_router(notifications.router, prefix="/notifications", tags=["notifications"])
 app.include_router(internal.router, prefix="/internal", tags=["internal"])
 

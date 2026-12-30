@@ -72,11 +72,11 @@ CREATE TABLE deliveries (
 CREATE TABLE payments (
     id BIGSERIAL PRIMARY KEY,
     subscription_id BIGINT NOT NULL REFERENCES subscriptions(id),
-    amount NUMERIC(10, 2) NOT NULL CHECK (amount > 0),
+    amount NUMERIC(10, 2) NOT NULL CHECK (amount <> 0),
     payment_method TEXT,
     payment_reference TEXT UNIQUE,
     status TEXT NOT NULL DEFAULT 'pending'
-        CHECK (status IN ('pending', 'completed', 'failed', 'refunded')),
+        CHECK (status IN ('pending', 'completed', 'failed', 'refunded', 'success')),
     paid_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -88,6 +88,10 @@ CREATE TABLE statements (
     period_end DATE NOT NULL,
     meals_delivered INTEGER NOT NULL DEFAULT 0 CHECK (meals_delivered >= 0),
     amount NUMERIC(10, 2) NOT NULL DEFAULT 0 CHECK (amount >= 0),
+    refund_status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (refund_status IN ('pending', 'refunded')),
+    balance_remaining NUMERIC(10, 2) NOT NULL DEFAULT 0
+        CHECK (balance_remaining >= 0),
     generated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (subscription_id, period_start, period_end),
     CHECK (period_end >= period_start)
@@ -172,6 +176,7 @@ EXECUTE FUNCTION trg_skip_cutoff();
 CREATE PROCEDURE generate_statements()
 LANGUAGE plpgsql
 AS $$
+#variable_conflict use_column
 DECLARE
     period_start DATE := (DATE_TRUNC('month', CURRENT_DATE) - INTERVAL '1 month')::DATE;
     period_end DATE := (DATE_TRUNC('month', CURRENT_DATE) - INTERVAL '1 day')::DATE;
@@ -181,13 +186,15 @@ BEGIN
         period_start,
         period_end,
         meals_delivered,
-        amount
+        amount,
+        balance_remaining
     )
     SELECT
         d.subscription_id,
         period_start,
         period_end,
         COUNT(*)::INTEGER,
+        COALESCE(SUM(m.price), 0)::NUMERIC(10, 2),
         COALESCE(SUM(m.price), 0)::NUMERIC(10, 2)
     FROM deliveries AS d
     JOIN meals AS m ON m.id = d.meal_id
@@ -198,6 +205,11 @@ BEGIN
     DO UPDATE SET
         meals_delivered = EXCLUDED.meals_delivered,
         amount = EXCLUDED.amount,
+        balance_remaining = CASE
+            WHEN statements.refund_status = 'refunded'
+                THEN statements.balance_remaining
+            ELSE EXCLUDED.balance_remaining
+        END,
         generated_at = NOW();
 END;
 $$;
